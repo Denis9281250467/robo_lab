@@ -1,0 +1,564 @@
+                              Отчёт по лабораторной работе №4
+             Обобщённое программирование. Использование стандартной
+                                     библиотеки С++
+        1. Цель работы
+        Изучение методов обобщённого программирования и использование
+стандартной библиотеки С++. Написать программу, реализующую методы
+обобщённого программирования, на основе объектной парк роботов
+отдела робототехники: применить шаблонные классы и функции,
+контейнеры и алгоритмы STL, реализовать консольный интерфейс.
+
+
+2. Листинг программы
+#include <iostream>
+#include <iomanip>
+#include <string>
+#include <vector>
+#include <map>
+#include <memory>
+#include <algorithm>
+#include <numeric>
+#include <functional>
+#include <limits>
+
+enum class RobotStatus { Free, Busy, Maintenance, Retired };
+enum class RobotType { Wheeled, Manipulator, Drone };
+enum class TaskStatus { New, Assigned, Done, Cancelled };
+enum class OperatorRole{ Engineer, Technician, Manager };
+
+std::string toString(RobotStatus s) {
+  switch (s) {
+     case RobotStatus::Free:     return "Свободен";
+     case RobotStatus::Busy:     return "В работе";
+     case RobotStatus::Maintenance: return "На ТО";
+     case RobotStatus::Retired: return "Списан";
+  }
+  return "?";
+}
+std::string toString(RobotType t) {
+  switch (t) {
+     case RobotType::Wheeled: return "Колёсная";
+     case RobotType::Manipulator: return "Манипулятор";
+     case RobotType::Drone:      return "Дрон";
+  }
+  return "?";
+}
+std::string toString(TaskStatus s) {
+  switch (s) {
+     case TaskStatus::New:     return "Новая";
+     case TaskStatus::Assigned: return "Назначена";
+     case TaskStatus::Done:     return "Выполнена";
+     case TaskStatus::Cancelled: return "Отменена";
+  }
+  return "?";
+}
+
+class Component {
+protected:
+   std::string name;
+   double resourceHours;
+public:
+   Component(std::string n, double rh) : name(std::move(n)), resourceHours(rh) {}
+   virtual ~Component() = default;
+   virtual std::string category() const = 0;
+   virtual void print() const {
+      std::cout << name << " (" << category()
+            << "), ресурс: " << resourceHours << " ч";
+   }
+};
+class Sensor : public Component {
+   double range; std::string units;
+public:
+   Sensor(std::string n, double rh, double r, std::string u)
+      : Component(std::move(n), rh), range(r), units(std::move(u)) {}
+   std::string category() const override { return "Датчик"; }
+   void print() const override {
+      Component::print();
+      std::cout << ", диапазон: " << range << " " << units;
+   }
+};
+class Actuator : public Component {
+   double torqueNm, maxSpeedRpm;
+public:
+   Actuator(std::string n, double rh, double t, double s)
+      : Component(std::move(n), rh), torqueNm(t), maxSpeedRpm(s) {}
+   std::string category() const override { return "Исполнительное устройство"; }
+};
+
+class Task {
+protected:
+  int id, priority, durationMin;
+  RobotType requiredType;
+  TaskStatus status;
+  std::string assigneeId;
+public:
+  Task(int i, int p, int d, RobotType rt)
+     : id(i), priority(p), durationMin(d),
+       requiredType(rt), status(TaskStatus::New) {}
+  virtual ~Task() = default;
+  virtual std::string description() const = 0;
+  bool isAssignable(RobotType rt) const {
+    return status == TaskStatus::New && requiredType == rt;
+  }
+  void assign(const std::string& rid) { assigneeId = rid; status = TaskStatus::Assigned; }
+  void complete() { status = TaskStatus::Done; }
+
+  int getId() const { return id; }
+  int getPriority() const { return priority; }
+  int getDuration() const { return durationMin; }
+  RobotType getRequiredType() const { return requiredType; }
+  TaskStatus getStatus() const { return status; }
+
+  void print() const {
+    std::cout << " #" << id << " [" << toString(requiredType)
+           << ", приоритет " << priority << ", "
+           << durationMin << " мин, " << toString(status) << "] "
+           << description();
+    if (!assigneeId.empty()) std::cout << " — исполнитель: " << assigneeId;
+    std::cout << "\n";
+  }
+};
+class PatrolTask : public Task {
+   std::string area;
+public:
+   PatrolTask(int i, int p, int d, std::string a)
+     : Task(i, p, d, RobotType::Drone), area(std::move(a)) {}
+   std::string description() const override { return "Патрулирование зоны " + area; }
+};
+class PickAndPlaceTask : public Task {
+   double objectWeightKg;
+public:
+   PickAndPlaceTask(int i, int p, int d, double w)
+     : Task(i, p, d, RobotType::Manipulator), objectWeightKg(w) {}
+   std::string description() const override {
+     return "Захват/перемещение " + std::to_string(objectWeightKg) + " кг";
+   }
+};
+class InspectionTask : public Task {
+   std::string zone;
+public:
+   InspectionTask(int i, int p, int d, std::string z)
+     : Task(i, p, d, RobotType::Wheeled), zone(std::move(z)) {}
+   std::string description() const override { return "Инспекция " + zone; }
+};
+class Robot {
+protected:
+   std::string invNumber, model;
+   int year;
+   RobotStatus status;
+   double hoursWorked;
+public:
+   Robot(std::string inv, std::string m, int y)
+     : invNumber(std::move(inv)), model(std::move(m)),
+      year(y), status(RobotStatus::Free), hoursWorked(0.0) {}
+  virtual ~Robot() = default;
+
+  virtual double powerConsumption() const = 0;
+  virtual std::string typeName() const = 0;
+  virtual RobotType type() const = 0;
+
+  void performTask(const Task& task) {
+    if (status != RobotStatus::Free) {
+        std::cout << " ! Робот " << invNumber << " не свободен ("
+              << toString(status) << ")\n";
+        return;
+    }
+    status = RobotStatus::Busy;
+    performTaskImpl(task);
+    hoursWorked += task.getDuration() / 60.0;
+    status = RobotStatus::Free;
+  }
+  void setStatus(RobotStatus s) { status = s; }
+  RobotStatus getStatus() const { return status; }
+  double getHoursWorked() const { return hoursWorked; }
+  const std::string& getId() const { return invNumber; }
+
+   void printInfo() const {
+      std::cout << " " << invNumber << " | " << model << " | " << typeName()
+            << " | " << year << " г. | " << toString(status)
+            << " | наработка: " << hoursWorked << " ч | P="
+            << powerConsumption() << " кВт\n";
+   }
+protected:
+   virtual void performTaskImpl(const Task& task) {
+      std::cout << " → " << invNumber << " (" << typeName()
+            << ") выполняет: " << task.description() << "\n";
+   }
+};
+class WheeledRobot : public Robot {
+   double payloadKg, maxSpeedMps;
+public:
+   WheeledRobot(std::string inv, std::string m, int y, double p, double s)
+      : Robot(std::move(inv), std::move(m), y), payloadKg(p), maxSpeedMps(s) {}
+   double powerConsumption() const override { return 0.5 + payloadKg * 0.01; }
+   std::string typeName() const override { return "Колёсная платформа"; }
+   RobotType type() const override { return RobotType::Wheeled; }
+};
+class ManipulatorRobot : public Robot {
+   double armReachM; int dof;
+public:
+   ManipulatorRobot(std::string inv, std::string m, int y, double r, int d)
+      : Robot(std::move(inv), std::move(m), y), armReachM(r), dof(d) {}
+   double powerConsumption() const override { return 0.8 + dof * 0.05; }
+   std::string typeName() const override { return "Манипулятор"; }
+   RobotType type() const override { return RobotType::Manipulator; }
+};
+class DroneRobot : public Robot {
+   double flightTimeMin, maxAltitudeM;
+public:
+   DroneRobot(std::string inv, std::string m, int y, double ft, double alt)
+     : Robot(std::move(inv), std::move(m), y), flightTimeMin(ft), maxAltitudeM(alt) {}
+   double powerConsumption() const override { return 1.2 + maxAltitudeM * 0.02; }
+   std::string typeName() const override { return "Дрон"; }
+   RobotType type() const override { return RobotType::Drone; }
+};
+
+class MaintenanceRecord {
+   std::string date, workType, robotId, operatorId, comment;
+public:
+   MaintenanceRecord(std::string d, std::string wt, std::string rid,
+              std::string oid, std::string c = "")
+     : date(std::move(d)), workType(std::move(wt)),
+       robotId(std::move(rid)), operatorId(std::move(oid)),
+       comment(std::move(c)) {}
+   void print() const {
+     std::cout << " " << date << " | робот " << robotId
+            << " | " << workType << " | исполнитель " << operatorId;
+     if (!comment.empty()) std::cout << " | " << comment;
+     std::cout << "\n";
+   }
+   std::string getDate() const { return date; }
+};
+
+template <typename T>
+class Repository {
+  std::vector<T> items;
+public:
+  void add(T item) { items.push_back(std::move(item)); }
+  std::size_t size() const { return items.size(); }
+  bool empty() const { return items.empty(); }
+
+     template <typename Pred>
+     T* findFirst(Pred pred) {
+       auto it = std::find_if(items.begin(), items.end(), pred);
+       return it != items.end() ? &(*it) : nullptr;
+     }
+
+     template <typename Pred>
+     std::size_t countIf(Pred pred) const {
+       return std::count_if(items.begin(), items.end(), pred);
+     }
+     template <typename Cmp>
+     void sortBy(Cmp cmp) { std::sort(items.begin(), items.end(), cmp); }
+     template <typename Func>
+     void forEach(Func f) const { std::for_each(items.begin(), items.end(), f); }
+
+     auto begin()    { return items.begin(); }
+     auto end()     { return items.end(); }
+     auto begin() const { return items.begin(); }
+     auto end() const { return items.end(); }
+};
+template <typename T>
+T readValue(const std::string& prompt) {
+  T v{};
+  while (true) {
+     std::cout << prompt;
+     if (std::cin >> v) {
+         std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+         return v;
+     }
+     std::cin.clear();
+     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+     std::cout << " ! Некорректный ввод, повторите.\n";
+  }
+}
+std::string readLine(const std::string& prompt) {
+  std::cout << prompt;
+  std::string s;
+  std::getline(std::cin, s);
+  return s;
+}
+template <typename Container, typename Printer>
+void printAll(const Container& c, Printer printer) {
+  std::for_each(c.begin(), c.end(), printer);
+}
+
+void printMenu() {
+  std::cout << "\n=============== МЕНЮ ===============\n"
+        << " 1. Добавить робота\n"
+        << " 2. Показать всех роботов\n"
+        << " 3. Найти робота по ID\n"
+        << " 4. Сортировать роботов по наработке\n"
+        << " 5. Добавить задачу\n"
+        << " 6. Показать все задачи\n"
+        << " 7. Назначить задачи свободным роботам\n"
+        << " 8. Сводная статистика\n"
+        << " 9. Зарегистрировать запись ТО\n"
+        << " 0. Выход\n"
+        << "Выбор: ";
+}
+
+int main() {
+  Repository<std::unique_ptr<Robot>> fleet;
+  Repository<std::unique_ptr<Task>> tasks;
+  Repository<MaintenanceRecord>      maintenance;
+  fleet.add(std::make_unique<WheeledRobot>("WR-001", "Pioneer-3", 2022, 20.0, 1.5));
+  fleet.add(std::make_unique<ManipulatorRobot>("MR-001", "KUKA-LBR", 2021, 0.8, 7));
+  fleet.add(std::make_unique<DroneRobot>("DR-001", "DJI-M300", 2023, 45.0, 300.0));
+
+  int choice;
+  while (true) {
+    printMenu();
+    if (!(std::cin >> choice)) {
+        std::cin.clear();
+  std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+  continue;
+}
+std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+switch (choice) {
+case 1: {
+  auto type = readValue<int>(" Тип (1-колёсная, 2-манипулятор, 3-дрон): ");
+  auto id = readLine(" Инв. номер: ");
+  auto model = readLine(" Модель: ");
+  auto year = readValue<int>(" Год: ");
+  std::unique_ptr<Robot> r;
+  if (type == 1) {
+      double p = readValue<double>(" Грузоподъёмность (кг): ");
+      double s = readValue<double>(" Скорость (м/с): ");
+      r = std::make_unique<WheeledRobot>(id, model, year, p, s);
+  } else if (type == 2) {
+      double reach = readValue<double>(" Вылет (м): ");
+      int dof = readValue<int>(" Степеней свободы: ");
+      r = std::make_unique<ManipulatorRobot>(id, model, year, reach, dof);
+  } else if (type == 3) {
+      double ft = readValue<double>(" Время полёта (мин): ");
+      double alt = readValue<double>(" Макс. высота (м): ");
+      r = std::make_unique<DroneRobot>(id, model, year, ft, alt);
+  }
+  if (r) {
+      fleet.add(std::move(r));
+      std::cout << " Робот добавлен.\n";
+  } else {
+      std::cout << " ! Неизвестный тип, отмена.\n";
+  }
+  break;
+}
+case 2:
+  std::cout << "\n--- Парк роботов ---\n";
+  fleet.forEach([](const auto& r) { r->printInfo(); });
+  break;
+case 3: {
+  auto id = readLine(" ID робота: ");
+  auto p = fleet.findFirst([&id](const auto& r) { return r->getId() == id; });
+  if (p) (*p)->printInfo();
+  else std::cout << " ! Робот с ID " << id << " не найден.\n";
+  break;
+}
+case 4:
+  fleet.sortBy([](const auto& a, const auto& b) {
+      return a->getHoursWorked() > b->getHoursWorked();
+  });
+  std::cout << " ✔ Отсортировано. Текущий порядок:\n";
+  fleet.forEach([](const auto& r) { r->printInfo(); });
+  break;
+case 5: {
+  auto type = readValue<int>(" Тип (1-инспекция, 2-перемещение, 3-патруль): ");
+  auto id = readValue<int>(" Идентификатор: ");
+  auto prio = readValue<int>(" Приоритет (1..10): ");
+  auto dur = readValue<int>(" Длительность (мин): ");
+  std::unique_ptr<Task> t;
+  if (type == 1) {
+      auto zone = readLine(" Зона: ");
+      t = std::make_unique<InspectionTask>(id, prio, dur, zone);
+  } else if (type == 2) {
+      double w = readValue<double>(" Вес объекта (кг): ");
+      t = std::make_unique<PickAndPlaceTask>(id, prio, dur, w);
+  } else if (type == 3) {
+      auto area = readLine(" Зона патрулирования: ");
+      t = std::make_unique<PatrolTask>(id, prio, dur, area);
+  }
+  if (t) {
+      tasks.add(std::move(t));
+      std::cout << " ✔ Задача добавлена.\n";
+  }
+  break;
+}
+case 6:
+  std::cout << "\n--- Задачи ---\n";
+  tasks.forEach([](const auto& t) { t->print(); });
+  break;
+case 7:
+  std::cout << "\n--- Назначение задач ---\n";
+  tasks.forEach([&fleet](const auto& t) {
+      if (t->getStatus() != TaskStatus::New) return;
+      auto p = fleet.findFirst([&t](const auto& r) {
+          return r->getStatus() == RobotStatus::Free &&
+               t->isAssignable(r->type());
+      });
+      if (p) {
+          t->assign((*p)->getId());
+          (*p)->performTask(*t);
+          t->complete();
+      } else {
+          std::cout << " ! Нет свободного робота для #" << t->getId() << "\n";
+      }
+  });
+  break;
+case 8: {
+  std::cout << "\n--- Статистика ---\n"
+           << " Всего роботов: " << fleet.size() << "\n";
+  auto freeCnt = fleet.countIf([](const auto& r) {
+      return r->getStatus() == RobotStatus::Free;
+  });
+  std::cout << " Свободных роботов: " << freeCnt << "\n";
+
+
+  double totalHours = std::accumulate(
+    fleet.begin(), fleet.end(), 0.0,
+    [](double s, const auto& r) { return s + r->getHoursWorked(); });
+  std::cout << " Суммарная наработка: " << totalHours << " ч\n";
+          std::map<std::string, int> byStatus;
+          for (const auto& r : fleet) byStatus[toString(r->getStatus())]++;
+          std::cout << " По статусам:\n";
+          for (const auto& [st, cnt] : byStatus)
+            std::cout << " " << st << ": " << cnt << "\n";
+
+          auto doneCnt = tasks.countIf([](const auto& t) {
+              return t->getStatus() == TaskStatus::Done;
+          });
+          std::cout << " Выполнено задач: " << doneCnt
+                 << " из " << tasks.size() << "\n";
+          break;
+        }
+        case 9: {
+          auto date = readLine(" Дата (YYYY-MM-DD): ");
+          auto wt = readLine(" Вид работ: ");
+          auto rid = readLine(" ID робота: ");
+          auto oid = readLine(" ID исполнителя: ");
+          maintenance.add(MaintenanceRecord(date, wt, rid, oid));
+          auto p = fleet.findFirst([&rid](const auto& r) { return r->getId() == rid; });
+          if (p) (*p)->setStatus(RobotStatus::Maintenance);
+          std::cout << " ✔ Запись ТО добавлена.\n";
+          std::cout << "\n--- Журнал ТО ---\n";
+          maintenance.forEach([](const auto& m) { m.print(); });
+          break;
+        }
+        case 0:
+          std::cout << "Выход.\n";
+          return 0;
+        default:
+          std::cout << " ! Неизвестный пункт меню.\n";
+        }
+    }
+}
+
+
+3. Интерфейс программы
+3.1. Общая характеристика
+Интерфейс — консольный, диалоговый. Пользователю последовательно
+выводится меню, вводится номер пункта, выполняется действие,
+выводится результат. Ввод чисел сопровождается валидацией: при
+некорректном вводе программа запрашивает значение повторно.
+
+
+3.2 Пункты меню
+                         Таблица 3.1 - Пункты меню и их назначение
+№   Пункт                    Что делает                Использованные
+                                                       средства
+                                                       STL/обобщённого
+                                                       программирования
+
+
+1   Добавить робота          Диалог    добавления      readValue<T>,
+                             робота любого типа с      Repository<unique_ptr<R
+                             вводом специфичных        obot>>::add, unique_ptr,
+                             полей                     make_unique
+
+
+2   Показать          всех   Печать          списка    Repository::forEach        +
+    роботов                  роботов с наработкой      std::for_each
+                             и типом
+
+
+3   Найти по ID              Поиск     робота    по    Repository::findFirst      +
+                             инвентарному номеру       std::find_if,
+                                                       лямбда-предикат
+
+
+4   Сортировать        по    Сортировка парка по       Repository::sortBy         +
+    наработке                убыванию наработки        std::sort,
+                                                       лямбда-компаратор
+
+
+5   Добавить задачу          Диалог    добавления      readValue<T>,
+                             задачи                    Repository<unique_ptr<T
+                             (инспекция/перемеще       ask>>::add
+                             ние/патруль)
+
+
+6   Показать задачи          Печать всех задач         Repository::forEach
+
+
+7   Назначить задачи         Автоподбор                findFirst,      isAssignable,
+                             свободного      робота    полиморфный
+                             нужного      типа   под   performTask
+                             каждую новую задачу
+№   Пункт                 Что делает                 Использованные
+                                                     средства
+                                                     STL/обобщённого
+                                                     программирования
+
+
+8   Сводная статистика    Подсчёт     свободных      std::accumulate,
+                          роботов,    суммарной      std::count_if, std::map
+                          наработки, задач по
+                          статусам
+
+
+9   Зарегистрировать ТО   Ввод      записи     ТО,   Repository<Maintenance
+                          перевод     робота     в   Record>,           findFirst,
+                          статус «на ТО»             setStatus
+
+
+0   Выход                 Завершение                 —
+                          программы
+3.3 Пример сеанса работы
+
+
+
+
+3.4. Пример работы сортировки
+3.5. Пример работы с ТО
+
+
+
+
+4. Вывод
+Освоены методы обобщённого программирования:
+разработан шаблонный класс Repository<T>, реализующий типовое
+хранилище сущностей — один и тот же класс применён для хранения
+роботов (T = std::unique_ptr<Robot>), задач (T = std::unique_ptr<Task>) и
+записей ТО (T = MaintenanceRecord), что демонстрирует практическую
+пользу шаблонов;
+написаны шаблонные функции readValue<T> (безопасный ввод значений
+разных типов с валидацией) и printAll<Container, Printer> (обобщённый
+вывод контейнера через переданный «принтер»);
+шаблонные методы findFirst, countIf, sortBy, forEach позволяют работать с
+любым содержимым хранилища.
+Использована стандартная библиотека C++:
+контейнеры: std::vector (внутри Repository), std::map (счётчики по статусам
+в статистике), std::unique_ptr (владение полиморфными объектами);
+алгоритмы: std::sort (сортировка парка по наработке), std::find_if (поиск по
+ID), std::count_if (подсчёт свободных роботов и выполненных задач),
+std::accumulate    (суммарная   наработка),   std::for_each   (печать/обход
+списков);
+лямбда-выражения и std::function — для передачи предикатов и
+компараторов в обобщённые методы.
+Реализован полноценный консольный интерфейс с меню на 10 пунктов,
+валидацией ввода и обработкой некорректных данных (повторный запрос
+значения).   Интерфейс   демонстрирует   практическое   применение
+обобщённых алгоритмов: все операции с хранилищами выполняются через
+Repository<T> и стандартные алгоритмы, без ручных циклов, что
+сокращает дублирование кода.
+

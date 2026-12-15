@@ -1,0 +1,621 @@
+                           Отчёт по лабораторной работе №3
+  Средства объектного и объектно-ориентированного программирования
+                              языка С++
+
+1. Цель работы
+         Использование средств объектного и объектно-ориентированного
+программирования языка С++. Представить программу в виде
+совокупности объектов, каждый из которых является экземпляром
+определённого класса, а классы образуют иерархию наследования.
+         В работе реализуется объектная модель предметной области «парк
+роботов отдела робототехники», разработанная в ЛР2: абстрактные
+базовые классы Robot, Component, Task и их производные,
+демонстрируются инкапсуляция, наследование и полиморфизм.
+
+
+2. Структура программы
+2.1. Общая характеристика
+Программа реализована на C++17 и состоит из следующих групп классов:
+
+Группа             Классы                                 Назначение
+
+
+Компоненты         Component (абстр.), Sensor, Actuator   иерархия компонентов робота
+
+
+Задачи             Task (абстр.), PatrolTask,             иерархия задач
+                   PickAndPlaceTask, InspectionTask
+
+
+Роботы             Robot (абстр.), WheeledRobot,          иерархия роботов
+                   ManipulatorRobot, DroneRobot
+
+
+Справочные         Operator, MaintenanceRecord            операторы и записи ТО
+
+
+Перечисления       RobotStatus, RobotType, TaskStatus,    типизация состояний
+                   OperatorRole
+2.2. Иерархия наследования
+                               Таблица 2.1 — Иерархии наследования
+
+Базовый класс              Производные           Общее (в базовом)           Специфическое (в
+                           классы                                            производных)
+
+
+Robot (абстрактный)        WheeledRobot,         invNumber, model,           powerConsumption(),
+                           ManipulatorRobot,     year, status,               typeName(), type(),
+                           DroneRobot            hoursWorked,                performTaskImpl() +
+                                                 components; методы          собственные поля
+                                                 setStatus,
+                                                 addComponent,
+                                                 printInfo
+
+
+Component                  Sensor, Actuator      name, resourceHours;        category() +
+(абстрактный)                                    методы getName,             собственные поля
+                                                 isExpired, print
+
+
+Task (абстрактный)         PatrolTask,           id, priority,               description() +
+                           PickAndPlaceTask,     durationMin,                собственные поля
+                           InspectionTask        requiredType, status,
+                                                 assigneeId; методы
+                                                 isAssignable, assign,
+                                                 complete, print
+
+
+
+
+2.3. Чисто виртуальные и виртуальные методы (полиморфизм)
+
+
+                                 Таблица 2.2 — Виртуальные методы
+
+
+Класс                 Метод                        Тип                   Назначение
+
+
+Component             category() const             pure virtual          категория компонента
+
+
+Robot                 powerConsumption() const     pure virtual          энергопотребление (разное у
+                                                                         типов)
+Robot            typeName() const            pure virtual   текстовое имя типа
+
+
+Robot            type() const                pure virtual   перечисление RobotType
+
+
+Robot            performTaskImpl(const       virtual        специфичное выполнение
+                 Task&)                                     задачи (переопределяется)
+
+
+
+
+Task             description() const         pure virtual   текстовое описание задачи
+
+
+
+
+Все базовые классы имеют виртуальный деструктор (virtual ~Robot() =
+default; и аналогично), что обеспечивает корректное удаление через
+указатель на базовый класс.
+
+
+2.4. Инкапсуляция
+Все поля классов объявлены в секции protected (доступны производным)
+или private;
+Доступ к ним — через публичные константные геттеры и модификаторы
+(getId(), getStatus(), setStatus(), addHours() и т.д.);
+Изменение состояния робота возможно только через методы (setStatus,
+performTask), что защищает инвариант (например, нельзя назначить задачу
+роботу, находящемуся на ТО).
+2.5. Связи между объектами
+                    Таблица 2.3 — Связи классов в реализации
+
+
+От                         К                  Тип            Реализация
+
+
+Robot                      Component          композиция     std::vector<std::unique_ptr<
+                                                             Component>> components
+
+
+Task                       Robot              ассоциация     std::string assigneeId
+                                                             (идентификатор; слабая
+                                                             связь)
+
+
+MaintenanceRecord          Robot / Operator   ассоциация     строковые идентификаторы
+                                                             robotId, operatorId
+
+
+
+
+WheeledRobot,              Robot              наследование   public Robot
+ManipulatorRobot,
+DroneRobot
+
+
+Sensor, Actuator           Component          наследование   public Component
+
+
+PatrolTask,                Task               наследование   public Task
+PickAndPlaceTask,
+InspectionTask
+
+
+
+
+2.6. Архитектура программы
+Полиморфизм демонстрируется через вызовы виртуальных методов
+(powerConsumption, performTask, description) по указателю на базовый
+класс из контейнера vector<unique_ptr<...>>. Использование std::unique_ptr
+обеспечивает автоматическое управление временем жизни объектов и
+корректный полиморфный вызов деструктора.
+3. Листинг программы
+
+
+#include <iostream>
+#include <iomanip>
+#include <string>
+#include <vector>
+#include <memory>
+#include <algorithm>
+
+
+enum class RobotStatus { Free, Busy, Maintenance, Retired };
+enum class RobotType { Wheeled, Manipulator, Drone };
+enum class TaskStatus { New, Assigned, Done, Cancelled };
+enum class OperatorRole{ Engineer, Technician, Manager };
+
+
+std::string toString(RobotStatus s) {
+    switch (s) {
+        case RobotStatus::Free:      return "Свободен";
+        case RobotStatus::Busy:      return "В работе";
+        case RobotStatus::Maintenance: return "На ТО";
+        case RobotStatus::Retired:    return "Списан";
+    }
+    return "?";
+}
+std::string toString(RobotType t) {
+    switch (t) {
+        case RobotType::Wheeled:      return "Колёсная";
+        case RobotType::Manipulator: return "Манипулятор";
+        case RobotType::Drone:       return "Дрон";
+    }
+    return "?";
+}
+std::string toString(TaskStatus s) {
+    switch (s) {
+        case TaskStatus::New:      return "Новая";
+        case TaskStatus::Assigned: return "Назначена";
+        case TaskStatus::Done:     return "Выполнена";
+        case TaskStatus::Cancelled: return "Отменена";
+    }
+    return "?";
+}
+std::string toString(OperatorRole r) {
+    switch (r) {
+        case OperatorRole::Engineer: return "Инженер";
+        case OperatorRole::Technician: return "Техник";
+        case OperatorRole::Manager:     return "Руководитель";
+    }
+    return "?";
+}
+
+
+class Component {
+protected:
+    std::string name;
+    double resourceHours;
+public:
+    Component(std::string n, double rh)
+        : name(std::move(n)), resourceHours(rh) {}
+    virtual ~Component() = default;
+    virtual std::string category() const = 0;
+
+
+    virtual void print() const {
+        std::cout << name << " (" << category()
+             << "), ресурс: " << resourceHours << " ч";
+    }
+    const std::string& getName() const { return name; }
+    double getResource() const { return resourceHours; }
+    bool isExpired() const { return resourceHours <= 0.0; }
+};
+
+
+class Sensor : public Component {
+     double range;
+     std::string units;
+public:
+     Sensor(std::string n, double rh, double r, std::string u)
+         : Component(std::move(n), rh), range(r), units(std::move(u)) {}
+     std::string category() const override { return "Датчик"; }
+     void print() const override {
+         Component::print();
+         std::cout << ", диапазон: " << range << " " << units;
+     }
+};
+
+
+class Actuator : public Component {
+     double torqueNm;
+     double maxSpeedRpm;
+public:
+     Actuator(std::string n, double rh, double t, double s)
+         : Component(std::move(n), rh), torqueNm(t), maxSpeedRpm(s) {}
+     std::string category() const override { return "Исполнительное устройство"; }
+     void print() const override {
+         Component::print();
+         std::cout << ", момент: " << torqueNm << " Н·м, "
+               << maxSpeedRpm << " об/мин";
+     }
+};
+class Task {
+protected:
+     int id;
+     int priority;
+     int durationMin;
+  RobotType requiredType;
+  TaskStatus status;
+  std::string assigneeId;
+public:
+  Task(int i, int p, int d, RobotType rt)
+      : id(i), priority(p), durationMin(d),
+       requiredType(rt), status(TaskStatus::New) {}
+  virtual ~Task() = default;
+
+
+  virtual std::string description() const = 0;
+
+
+  bool isAssignable(RobotType robotType) const {
+      return status == TaskStatus::New && requiredType == robotType;
+  }
+  void assign(const std::string& robotId) {
+      assigneeId = robotId;
+      status = TaskStatus::Assigned;
+  }
+  void complete() { status = TaskStatus::Done; }
+
+
+  int getId() const { return id; }
+  int getPriority() const { return priority; }
+  int getDuration() const { return durationMin; }
+  RobotType getRequiredType() const { return requiredType; }
+  TaskStatus getStatus() const { return status; }
+
+
+  void print() const {
+      std::cout << "#" << id << " [" << toString(requiredType)
+             << ", приоритет " << priority << ", "
+             << durationMin << " мин, " << toString(status) << "] "
+             << description();
+      if (!assigneeId.empty())
+          std::cout << " — исполнитель: " << assigneeId;
+     }
+};
+
+
+class PatrolTask : public Task {
+     std::string area;
+public:
+     PatrolTask(int i, int p, int d, std::string a)
+         : Task(i, p, d, RobotType::Drone), area(std::move(a)) {}
+     std::string description() const override {
+         return "Патрулирование зоны " + area;
+     }
+};
+
+
+class PickAndPlaceTask : public Task {
+     double objectWeightKg;
+public:
+     PickAndPlaceTask(int i, int p, int d, double w)
+         : Task(i, p, d, RobotType::Manipulator), objectWeightKg(w) {}
+     std::string description() const override {
+         return "Захват/перемещение " + std::to_string(objectWeightKg) + " кг";
+     }
+};
+
+
+class InspectionTask : public Task {
+     std::string zone;
+public:
+     InspectionTask(int i, int p, int d, std::string z)
+         : Task(i, p, d, RobotType::Wheeled), zone(std::move(z)) {}
+     std::string description() const override {
+         return "Инспекция " + zone;
+     }
+};
+class Robot {
+protected:
+  std::string invNumber;
+  std::string model;
+  int year;
+  RobotStatus status;
+  double hoursWorked;
+  std::vector<std::unique_ptr<Component>> components;
+public:
+  Robot(std::string inv, std::string m, int y)
+      : invNumber(std::move(inv)), model(std::move(m)),
+          year(y), status(RobotStatus::Free), hoursWorked(0.0) {}
+  virtual ~Robot() = default;
+
+
+  virtual double powerConsumption() const = 0;
+  virtual std::string typeName() const = 0;
+  virtual RobotType type() const = 0;
+
+
+  void performTask(const Task& task) {
+      if (status != RobotStatus::Free) {
+           std::cout << " ! Робот " << invNumber << " не свободен ("
+                << toString(status) << ")\n";
+           return;
+      }
+      status = RobotStatus::Busy;
+      performTaskImpl(task);
+      hoursWorked += task.getDuration() / 60.0;
+      status = RobotStatus::Free;
+  }
+
+
+  void setStatus(RobotStatus s) { status = s; }
+  RobotStatus getStatus() const { return status; }
+  double getHoursWorked() const { return hoursWorked; }
+     const std::string& getId() const { return invNumber; }
+     const std::string& getModel() const { return model; }
+     int getYear() const { return year; }
+
+
+     void addComponent(std::unique_ptr<Component> c) {
+         components.push_back(std::move(c));
+     }
+
+
+     void printInfo() const {
+         std::cout << " " << invNumber << " | " << model << " | "
+                << typeName() << " | " << year << " г. | "
+                << toString(status) << " | наработка: "
+                << hoursWorked << " ч | P=" << powerConsumption()
+                << " кВт | компонентов: " << components.size() << "\n";
+         for (const auto& c : components) {
+             std::cout << "   - ";
+             c->print();
+             std::cout << "\n";
+         }
+     }
+
+
+protected:
+     virtual void performTaskImpl(const Task& task) {
+         std::cout << " → " << invNumber << " (" << typeName()
+                << ") выполняет: " << task.description() << "\n";
+     }
+};
+
+
+class WheeledRobot : public Robot {
+     double payloadKg;
+     double maxSpeedMps;
+public:
+     WheeledRobot(std::string inv, std::string m, int y, double p, double s)
+         : Robot(std::move(inv), std::move(m), y),
+          payloadKg(p), maxSpeedMps(s) {}
+
+
+     double powerConsumption() const override { return 0.5 + payloadKg * 0.01; }
+     std::string typeName() const override { return "Колёсная платформа"; }
+     RobotType type() const override { return RobotType::Wheeled; }
+protected:
+     void performTaskImpl(const Task& task) override {
+         std::cout << " → " << invNumber << " (колёсная) едет к месту и выполняет: "
+              << task.description() << "\n";
+     }
+};
+
+
+class ManipulatorRobot : public Robot {
+     double armReachM;
+     int degreesOfFreedom;
+public:
+     ManipulatorRobot(std::string inv, std::string m, int y, double r, int dof)
+         : Robot(std::move(inv), std::move(m), y),
+          armReachM(r), degreesOfFreedom(dof) {}
+
+
+     double powerConsumption() const override { return 0.8 + degreesOfFreedom * 0.05; }
+     std::string typeName() const override { return "Манипулятор"; }
+     RobotType type() const override { return RobotType::Manipulator; }
+protected:
+     void performTaskImpl(const Task& task) override {
+         std::cout << " → " << invNumber << " (манипулятор) манипулирует и выполняет:
+"
+              << task.description() << "\n";
+     }
+};
+
+
+class DroneRobot : public Robot {
+     double flightTimeMin;
+     double maxAltitudeM;
+public:
+     DroneRobot(std::string inv, std::string m, int y, double ft, double alt)
+         : Robot(std::move(inv), std::move(m), y),
+          flightTimeMin(ft), maxAltitudeM(alt) {}
+
+
+     double powerConsumption() const override { return 1.2 + maxAltitudeM * 0.02; }
+     std::string typeName() const override { return "Дрон"; }
+     RobotType type() const override { return RobotType::Drone; }
+protected:
+     void performTaskImpl(const Task& task) override {
+         std::cout << " → " << invNumber << " (дрон) взлетает и выполняет: "
+               << task.description() << "\n";
+     }
+};
+
+
+class Operator {
+     std::string staffId;
+     std::string fullName;
+     OperatorRole role;
+public:
+     Operator(std::string id, std::string n, OperatorRole r)
+         : staffId(std::move(id)), fullName(std::move(n)), role(r) {}
+     const std::string& getId() const { return staffId; }
+     const std::string& getName() const { return fullName; }
+     OperatorRole getRole() const { return role; }
+     void print() const {
+         std::cout << " " << staffId << " | " << fullName
+               << " | " << toString(role) << "\n";
+     }
+};
+class MaintenanceRecord {
+     std::string date;
+     std::string workType;
+     std::string comment;
+     std::string robotId;
+     std::string operatorId;
+public:
+     MaintenanceRecord(std::string d, std::string wt, std::string c,
+                 std::string rid, std::string oid)
+         : date(std::move(d)), workType(std::move(wt)),
+          comment(std::move(c)), robotId(std::move(rid)),
+          operatorId(std::move(oid)) {}
+     void print() const {
+         std::cout << " " << date << " | робот " << robotId
+               << " | " << workType << " | исполнитель " << operatorId;
+         if (!comment.empty()) std::cout << " | " << comment;
+         std::cout << "\n";
+     }
+};
+
+
+int main() {
+     std::cout << "=== Система учёта парка роботов (демонстрация ООП) ===\n\n";
+
+
+     std::vector<std::unique_ptr<Robot>> fleet;
+
+
+     auto r1 = std::make_unique<WheeledRobot>("WR-001", "Pioneer-3", 2022, 20.0, 1.5);
+     r1->addComponent(std::make_unique<Sensor>("Лидар", 5000, 12.0, "м"));
+     r1->addComponent(std::make_unique<Actuator>("Мотор-колесо", 8000, 5.0, 300));
+
+
+     auto r2 = std::make_unique<ManipulatorRobot>("MR-001", "KUKA-LBR", 2021, 0.8, 7);
+     r2->addComponent(std::make_unique<Sensor>("Энкодер", 10000, 0.001, "рад"));
+
+
+     auto r3 = std::make_unique<DroneRobot>("DR-001", "DJI-M300", 2023, 45.0, 300.0);
+r3->addComponent(std::make_unique<Sensor>("GPS", 10000, 3.0, "м"));
+
+
+fleet.push_back(std::move(r1));
+fleet.push_back(std::move(r2));
+fleet.push_back(std::move(r3));
+
+
+std::cout << "--- Парк роботов ---\n";
+for (const auto& r : fleet) r->printInfo();
+std::cout << "\n--- Полиморфные вызовы powerConsumption() ---\n";
+for (const auto& r : fleet) {
+    std::cout << " " << r->getId() << " (" << r->typeName() << "): P = "
+           << r->powerConsumption() << " кВт\n";
+}
+
+
+std::cout << "\n--- Задачи ---\n";
+std::vector<std::unique_ptr<Task>> tasks;
+tasks.push_back(std::make_unique<InspectionTask>(1, 2, 30, "склад A"));
+tasks.push_back(std::make_unique<PickAndPlaceTask>(2, 5, 15, 3.5));
+tasks.push_back(std::make_unique<PatrolTask>(3, 3, 20, "периметр"));
+for (const auto& t : tasks) { t->print(); std::cout << "\n"; }
+
+
+std::cout << "\n--- Назначение и выполнение задач ---\n";
+for (const auto& t : tasks) {
+    bool found = false;
+    for (const auto& r : fleet) {
+      if (t->isAssignable(r->type()) &&
+          r->getStatus() == RobotStatus::Free) {
+          t->assign(r->getId());
+          r->performTask(*t);
+          t->complete();
+          found = true;
+          break;
+      }
+    }
+    if (!found) {
+          std::cout << " ! Нет свободного робота для задачи #"
+               << t->getId() << "\n";
+    }
+}
+
+
+std::cout << "\n--- Журнал ТО ---\n";
+Operator tech("T-001", "Иванов И.И.", OperatorRole::Technician);
+tech.print();
+MaintenanceRecord rec("2025-10-20", "Замена лидара",
+                 "Плановое ТО", "WR-001", tech.getId());
+rec.print();
+
+
+std::cout << "\n--- Перевод робота на ТО ---\n";
+fleet[0]->setStatus(RobotStatus::Maintenance);
+fleet[0]->printInfo();
+
+
+std::cout << "\n--- Статистика ---\n";
+auto freeCount = std::count_if(fleet.begin(), fleet.end(),
+    [](const std::unique_ptr<Robot>& r) {
+          return r->getStatus() == RobotStatus::Free;
+    });
+double totalHours = 0.0;
+for (const auto& r : fleet) totalHours += r->getHoursWorked();
+
+
+auto doneTasks = std::count_if(tasks.begin(), tasks.end(),
+    [](const std::unique_ptr<Task>& t) {
+          return t->getStatus() == TaskStatus::Done;
+    });
+
+
+std::cout << " Всего роботов: " << fleet.size() << "\n"
+           << " Свободных: " << freeCount << "\n"
+         << " Суммарная наработка: " << totalHours << " ч\n"
+         << " Выполнено задач: " << doneTasks
+         << " из " << tasks.size() << "\n";
+    return 0;
+}
+
+
+
+5. Вывод о проделанной работе
+Объектная модель реализована на C++17 в виде совокупности классов с
+иерархиями наследования:
+Robot (абстрактный) → WheeledRobot, ManipulatorRobot, DroneRobot;
+Component (абстрактный) → Sensor, Actuator;
+Task (абстрактный) → PatrolTask, PickAndPlaceTask, InspectionTask.
+Продемонстрированы три ключевых механизма ООП:
+Инкапсуляция — поля защищены, доступ через геттеры/сеттеры и методы,
+изменяющие состояние;
+Наследование — производные классы переиспользуют общие поля и
+методы базового и добавляют специфичные;
+Полиморфизм — вызовы powerConsumption(), typeName(), description(),
+performTaskImpl()           через        указатель   на   базовый      класс   из
+vector<unique_ptr<Robot>>                приводят    к    выполнению      версии,
+соответствующей реальному типу объекта.
+Использованы идиомы современного C++:
+Чисто виртуальные методы и виртуальные деструкторы;
+std::unique_ptr для владения объектами и корректного полиморфного
+удаления;
+std::vector как полиморфный контейнер;
+алгоритм std::count_if для вычисления статистики.
+

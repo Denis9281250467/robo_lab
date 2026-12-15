@@ -1,0 +1,442 @@
+                           Лабораторная работа №2
+              Работа с объектно-ориентированной моделью
+1. Цель работы
+Практическое освоение методов создания объектно-ориентированной
+модели. На основе анализа потоков данных, выполненного в лабораторной
+работе №1, разработать объектную модель предметной области «парк
+роботов отдела робототехники», сформировать архитектуру программного
+средства и структуру данных.
+
+
+2. Описание моделей
+2.1. Исходные данные для моделирования
+Объектная модель строится на основе результатов ЛР1:
+сущности: Робот, Компонент, Задача, Оператор, Запись ТО;
+процессы: учёт парка, учёт компонентов, постановка и распределение
+задач, выполнение задач, техническое обслуживание, формирование
+статистики;
+потоки данных: ввод сведений о роботах и задачах, назначение задач,
+отметки о ТО, сводки.
+Эти материалы определяют состав классов, их атрибуты, методы и связи.
+
+
+2.2. Модель вариантов использования
+                 Таблица 2.1 — Варианты использования
+
+ID            Актор              Вариант использования   Краткое описание
+
+
+UC-1          Инженер-оператор   Добавить робота         Ввод инв. номера, модели,
+                                                         типа, года ввода;
+                                                         добавление в парк
+ID           Актор              Вариант использования     Краткое описание
+
+
+UC-2         Инженер-оператор   Просмотреть список        Вывод списка с
+                                роботов                   фильтрацией по типу и
+                                                          статусу, сортировкой
+
+
+UC-3         Инженер-оператор   Зарегистрировать задачу   Ввод типа, приоритета,
+                                                          требуемого типа робота,
+                                                          длительности
+
+
+UC-4         Инженер-оператор   Назначить задачу роботу   Автоматический подбор
+                                                          свободного робота
+                                                          требуемого типа
+
+
+UC-5         Инженер-оператор   Отметить выполнение       Смена статуса задачи,
+                                задачи                    увеличение наработки
+                                                          робота
+
+
+UC-6         Техник по ТО       Зафиксировать запись ТО   Ввод даты, вида работ,
+                                                          исполнителя, комментария
+
+
+
+
+UC-7         Техник по ТО       Изменить статус робота    Перевод в «на ТО»,
+                                                          «свободен», «списан»
+
+
+UC-8         Руководитель       Получить сводную          Количество роботов по
+             отдела             статистику                типам/статусам,
+                                                          суммарная наработка
+
+
+
+
+2.3. Модель классов
+Иерархия классов роботов
+                      Таблица 2.2 — Классы иерархии Robot
+
+Класс         Родитель      Атрибуты               Методы                  Примечание
+
+
+Robot         —             invNumber: string,     getId(), getStatus(),   * — чисто
+              (абстрактн    model: string, year:   setStatus(),            виртуальные;
+              ый)           int, status:           addHours(),             виртуальный
+                            RobotStatus,           getComponents(),        деструктор
+                            hoursWorked:           powerConsumption(
+                            double,                ), typeName(),
+                            components:            performTask()
+                            vector<unique_ptr<
+                            Component>>
+
+
+WheeledRob    Robot         payloadKg: double,     powerConsumption(       колёсная платформа
+ot                          maxSpeedMps:           ), typeName(),
+                            double                 performTask()
+
+
+Manipulator   Robot         armReachM:             powerConsumption(       манипулятор
+Robot                       double,                ), typeName(),
+                            degreesOfFreedom:      performTask()
+                            int
+
+
+DroneRobot    Robot         flightTimeMin:         powerConsumption(       дрон
+                            double,                ), typeName(),
+                            maxAltitudeM:          performTask()
+                            double
+Общие атрибуты (инв. номер, модель, статус, наработка) и поведение
+(смена статуса, наработка) вынесены в абстрактный базовый класс Robot;
+специфические характеристики и расчёт энергопотребления/выполнения
+задачи — в производные классы
+
+
+Иерархия компонентов
+                 Таблица 2.3 - Классы иерархи компонентов
+
+
+Класс      Родитель       Атрибуты                  Методы            Примечание
+
+
+Componen   —              name: string,             getResource(),    * — чисто
+t          (абстрактн     resourceHours:            isExpired(),      виртуальный
+           ый)            double, installDate:      category()*
+                          Date
+
+
+Sensor     Component      range: double, units:     category()        датчик
+                          string
+
+
+Actuator   Component      torqueNm: double,         category()        исполнительное
+                          maxSpeedRpm:                                устройств
+                          double
+
+
+                      Таблица 2.4 - Классы иерархии тасков
+
+
+Класс      Родитель       Атрибуты                  Методы            Примечание
+
+
+Task       —              id: int, priority: int,   isAssignable(),   * — чисто
+           (абстрактн     durationMin: int,         complete(),       виртуальный
+           ый)            requiredType:             description()*
+                          RobotType, status:
+                          TaskStatus, assignee:
+                          Robot*
+PatrolTask       Task                   area: string             description()      патрулирование
+
+
+
+
+PickAndPl        Task                   objectWeightKg:          description()      захват/перемещение
+aceTask                                 double
+
+
+
+
+                           Таблица 2.5 - Самостоятельные классы
+
+Класс                   Атрибуты                          Методы                 Связи
+
+
+Operator                staffId: string, fullName:        getId(), getRole()     ставит задачи;
+                        string, role:                                            исполняет записи ТО
+                        OperatorRole
+
+
+MaintenanceRec          date: Date, workType:             getDate(),             относится к Robot;
+ord                     string, comment: string,          getWorkType()          исполнитель — Operator
+                        robotId: string,
+                        operatorId: string
+
+
+
+
+2.4 Модель связей между классами
+                                    Таблица 2.6 - Связи классов
+От                 К               Тип связи     Кратность     Обоснование
+
+
+
+
+      Robot            Component    композиция      1 : 1..*    компонент не
+                                                                существует без
+                                                                   робота
+
+
+
+
+      Task               Robot      ассоциация      * : 0..1        задача
+                                                                 назначается
+                                                                одному роботу;
+                                                               робот выполняет
+                                                                    задачи
+                                                               последовательно
+
+
+     Operator            Task       ассоциация       1:*       оператор ставит
+                                                                 много задач
+
+
+
+
+MaintenanceRecor         Robot      ассоциация       *:1          запись ТО
+        d                                                        относится к
+                                                                одному роботу
+
+
+
+
+MaintenanceRecor        Operator    ассоциация       *:1         исполнитель
+        d                                                       записи ТО —
+                                                                один оператор
+От                         К               Тип связи             Кратность         Обоснование
+
+
+
+
+ WheeledRobot,                   Robot       обобщение                —               расширение
+ManipulatorRobot,                          (наследование)                           базового класса
+     DroneRobot
+
+
+
+
+ Sensor, Actuator              Component     обобщение                —               расширение
+                                                                                    базового класса
+
+
+
+
+     PatrolTask,                 Task        обобщение                —               расширение
+PickAndPlaceTask                                                                    базового класса
+ , InspectionTask
+
+
+
+
+2.5 Модель состояния робота
+                                 Таблица 2.7 - Переходы состояний
+
+
+Текущее состояние                          Событие                        Новое состояние
+
+
+             — (начальное)                     добавлен в парк                 Free (свободен)
+
+
+                    Free                      назначена задача                  Busy (в работе)
+
+
+                    Busy                      задача завершена                       Free
+
+
+                    Free                         начато ТО                   Maintenance (на ТО)
+           Maintenance                         ТО завершено                   Free
+
+
+     Free / Busy / Maintenance                   списание               Retired (списан)
+
+
+2.6 Модель последовательности
+                          Таблица 2.8 - Шаги сценария UC-4
+
+
+№                          Отправитель            Получатель          Сообщение /
+                                                                      действие
+
+
+1                          Оператор               UI                  создать задачу
+
+
+2                          UI                     TaskService         registerTask(data)
+
+
+3                          TaskService            Repository<Robot>   findFree(requiredType)
+
+
+4                          Repository<Robot>      TaskService         список свободных
+                                                                      роботов
+
+
+5                          TaskService            Robot               assign(task) /
+                                                                      setStatus(Busy)
+
+
+6                          Robot                  TaskService         подтверждение
+
+
+7                          TaskService            UI                  результат «назначено»
+
+
+8                          UI                     Оператор            вывод сообщения
+
+
+
+
+3. Архитектура программного средства и структура данных
+3.1. Архитектура
+Правила зависимостей:
+UI зависит от Services;
+Services зависят от Repository и Domain;
+Repository зависит только от Domain;
+Domain не зависит ни от чего (чистая модель).
+
+
+3.2 Назначение слоёв
+
+
+
+Слой              Классы                                Ответственность
+
+
+Domain            Robot, WheeledRobot,                  сущности, атрибуты, поведение
+                  ManipulatorRobot, DroneRobot,
+                  Component, Sensor, Actuator, Task,
+                  PatrolTask, PickAndPlaceTask,
+                  InspectionTask, Operator,
+                  MaintenanceRecord, RobotStatus,
+                  TaskStatus, RobotType, OperatorRole
+
+
+Repository        Repository<T> (шаблонный),            хранение, поиск, фильтрация
+                  индексы map<string, size_t>
+
+
+Services          TaskService, MaintenanceService,      назначение задач, смена статусов,
+                  StatisticsService                     расчёт статистики
+
+
+UI                ConsoleMenu, InputHelper,             меню, ввод с валидацией, табличный
+                  ReportPrinter                         вывод
+
+
+
+
+3.3 Структура данных
+3.3.1. Перечисления (enum class)
+
+Перечисление      Значения                              Назначение
+
+
+RobotType         Wheeled, Manipulator, Drone           тип робота (для требования задачи)
+
+
+RobotStatus       Free, Busy, Maintenance, Retired      состояние робота
+
+
+ComponentType     Sensor, Actuator                      категория компонента
+Перечисление       Значения                               Назначение
+
+
+TaskStatus         New, Assigned, Done, Cancelled         состояние задачи
+
+
+OperatorRole       Engineer, Technician, Manager          роль оператора
+
+
+
+
+3.3.2. Основные поля классов (сводная таблица)
+
+Класс                  Поля                                Типы
+
+
+Robot                  invNumber, model, year, status,     string, string, int, RobotStatus,
+                       hoursWorked, components             double,
+                                                           vector<unique_ptr<Component>>
+
+
+WheeledRobot           + payloadKg, maxSpeedMps            double, double
+
+
+ManipulatorRobot       + armReachM, degreesOfFreedom       double, int
+
+
+DroneRobot             + flightTimeMin, maxAltitudeM       double, double
+
+
+Component              name, resourceHours, installDate    string, double, Date
+
+
+Sensor                 + range, units                      double, string
+
+
+Actuator               + torqueNm, maxSpeedRpm             double, double
+
+
+Task                   id, priority, durationMin,          int, int, int, RobotType, TaskStatus,
+                       requiredType, status, assignee      Robot*
+
+
+PatrolTask             + area                              string
+
+
+PickAndPlaceTask       + objectWeightKg                    double
+
+
+InspectionTask         + zone                              string
+
+
+Operator               staffId, fullName, role             string, string, OperatorRole
+Класс                   Поля                                Типы
+
+
+MaintenanceRecord       date, workType, comment, robotId,   Date, string, string, string, string
+                        operatorId
+
+
+
+
+3.3.3. Коллекции хранения
+
+Коллекция                  Тип                                Обоснование
+
+
+Парк роботов               vector<unique_ptr<Robot>>          хранение полиморфных
+                                                              объектов (ЛР3)
+
+
+Индекс по инв. номеру      unordered_map<string, size_t>      быстрый поиск (FR-8)
+
+
+Задачи                     vector<Task> (или                  перебор, сортировка
+                           vector<unique_ptr<Task>> при
+                           полиморфных задачах)
+
+
+Записи ТО                  vector<MaintenanceRecord>          журнал
+
+
+
+
+Использование unique_ptr обеспечивает владение и корректное
+полиморфное удаление (виртуальный деструктор в Robot, Component,
+Task).
+
+
+4. Вывод о проделанной работе
+На основе анализа потоков данных построена объектно-ориентированная
+модель предметной области «парк роботов отдела робототехники».
+Разработаны таблицы классов, определена архитектура, зафиксирована
+структура данных.
+
