@@ -35,20 +35,20 @@ public class App {
   private final Map<String,Robot> data=new LinkedHashMap<>();
   void add(Robot r){if(data.putIfAbsent(r.id(),r)!=null)throw new IllegalArgumentException("ID уже существует");}
   Optional<Robot> find(String id){return Optional.ofNullable(data.get(id));}
-  List<Robot> all(){return new ArrayList<>(data.values());}
+  java.util.List<Robot> all(){return new Arrayjava.util.List<>(data.values());}
  }
  static class ParkService {
-  private final RobotRepository repo; private final List<MaintenanceRecord> records=new ArrayList<>();
+  private final RobotRepository repo; private final java.util.List<MaintenanceRecord> records=new Arrayjava.util.List<>();
   ParkService(RobotRepository r){repo=r;}
   void register(String id,String name,Kind k){
    Robot r=switch(k){case WHEELED->new WheeledRobot(id,name);case MANIPULATOR->new ManipulatorRobot(id,name);case DRONE->new DroneRobot(id,name);};
    repo.add(r);
   }
-  List<Robot> list(){return repo.all();}
-  List<Robot> search(String q){String x=q.toLowerCase(Locale.ROOT);return list().stream().filter(r->r.id().toLowerCase(Locale.ROOT).contains(x)||r.name().toLowerCase(Locale.ROOT).contains(x)).toList();}
+  java.util.List<Robot> list(){return repo.all();}
+  java.util.List<Robot> search(String q){String x=q.toLowerCase(Locale.ROOT);return list().stream().filter(r->r.id().toLowerCase(Locale.ROOT).contains(x)||r.name().toLowerCase(Locale.ROOT).contains(x)).toList();}
   void status(String id,Status s){repo.find(id).orElseThrow(()->new IllegalArgumentException("Робот не найден")).setStatus(s);}
   void maintenance(String id,String note){status(id,Status.MAINTENANCE);records.add(new MaintenanceRecord(id,LocalDate.now(),note));}
-  List<MaintenanceRecord> records(){return List.copyOf(records);}
+  java.util.List<MaintenanceRecord> records(){return List.copyOf(records);}
  }
 
  // Сервер обрабатывает запросы параллельно; одна строка протокола = одна команда.
