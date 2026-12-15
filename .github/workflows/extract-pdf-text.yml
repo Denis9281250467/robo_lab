@@ -1,5 +1,6 @@
 name: Extract PDF text
 
+# Converts repository PDFs to searchable TXT files, using OCR for scanned pages.
 on:
   workflow_dispatch:
   push:
@@ -32,8 +33,6 @@ jobs:
             output="extracted_text/${name}.txt"
             echo "Processing: $pdf"
             pdftotext -layout "$pdf" "$output" || true
-
-            # If the PDF is scanned and contains no selectable text, use OCR.
             if ! grep -q '[[:alnum:][:alpha:]]' "$output"; then
               temp="$(mktemp -d)"
               pdftoppm -r 250 -png "$pdf" "$temp/page" >/dev/null 2>&1
